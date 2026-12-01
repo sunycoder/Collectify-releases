@@ -26,6 +26,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Test publication and retention safeguards
+        run: node --test test/*.test.cjs
       - name: Validate immutable source revision
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
@@ -172,3 +180,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_MODE: ${{ inputs.mode }}
         run: node scripts/publish-index.cjs
+      - name: Verify current downloads and remove superseded releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/retention.cjs
+
+  cleanup:
+    if: always() && needs.validate.result == 'success' && (needs.publish.result == 'success' || (inputs.mode == 'verify' && needs.build.result == 'success'))
+    needs: [validate, build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Remove this successful run's temporary installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLEANUP_RUN_ID: ${{ github.run_id }}
+        run: node scripts/retention.cjs --artifacts
